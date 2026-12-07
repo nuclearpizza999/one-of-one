@@ -1,5 +1,7 @@
 import { type Shape, type Variation, borderSvg, cardHeightUnits, renderPng } from "@one-of-one/card";
 
+export type PrintVia = "download" | "share";
+
 export interface PrintInput {
   image: HTMLImageElement;
   naturalWidth: number;
@@ -12,6 +14,8 @@ export interface PrintInput {
   border: boolean;
   /** The print shape. */
   shape: Shape;
+  /** Save the file, or open the share sheet. */
+  via: PrintVia;
 }
 
 export function slug(s: string): string {
@@ -26,10 +30,35 @@ export function slug(s: string): string {
   );
 }
 
-/**
- * Draw the print and hand it over: the share sheet where there is one, a download
- * otherwise. Returns the status line to show. Throws when the render itself fails.
- */
+/** Whether this browser's share sheet takes a PNG file. */
+export function canSharePrints(): boolean {
+  if (typeof navigator.share !== "function" || typeof navigator.canShare !== "function") return false;
+  return navigator.canShare({ files: [new File(["png"], "print.png", { type: "image/png" })] });
+}
+
+/** Give the file to the person. Returns the status line. Sharing that the browser refuses becomes a download. */
+export async function handOver(file: File, via: PrintVia): Promise<string> {
+  let status = "Print saved.";
+  if (via === "share") {
+    try {
+      await navigator.share({ files: [file] });
+      return "Print shared.";
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return "Share cancelled.";
+      // Browsers allow sharing for a few seconds after a tap, and a very large print can take longer to draw.
+      status = "Couldn't open the share sheet, so the print was downloaded.";
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return status;
+}
+
+/** Draw the print and hand it over. Returns the status line to show. Throws when the render itself fails. */
 export async function printCard(input: PrintInput): Promise<string> {
   const borderDoc =
     input.border && input.variation
@@ -53,20 +82,5 @@ export async function printCard(input: PrintInput): Promise<string> {
     r.reduced ? "Saved at a smaller size than full print resolution." : "",
     borderDoc && !r.borderDrawn ? "Printed without the border." : "",
   ].filter(Boolean);
-
-  if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return ["Print shared.", ...notes].join(" ");
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return ["Share cancelled.", ...notes].join(" ");
-      // Any other failure falls through to the download.
-    }
-  }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(r.blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  return ["Print saved.", ...notes].join(" ");
+  return [await handOver(file, input.via), ...notes].join(" ");
 }

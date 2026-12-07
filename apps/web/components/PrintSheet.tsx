@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/Icon";
 import { Strip } from "@/components/Strip";
+import { type PrintVia, canSharePrints } from "@/lib/print";
 
 export interface PrintChoice {
   shape: Shape;
   border: boolean;
+  via: PrintVia;
 }
 
 export interface PrintSheetProps {
@@ -18,17 +20,19 @@ export interface PrintSheetProps {
   /** The card's design; null prints the plain mat whatever Border says. */
   variation: Variation | null;
   wall: "light" | "dark";
-  onSave: (choice: PrintChoice) => void;
+  onPrint: (choice: PrintChoice) => void;
   onClose: () => void;
 }
 
 /**
- * Print: the card in the chosen shape, with or without its border, and Save. Every opening starts
+ * Print: the card in the chosen shape, with or without its border, then Share and Download. Every opening starts
  * at Gallery with the border. A print has no intro and no motion, so the preview has neither.
  */
-export function PrintSheet({ photo, caption, variation, wall, onSave, onClose }: PrintSheetProps) {
+export function PrintSheet({ photo, caption, variation, wall, onPrint, onClose }: PrintSheetProps) {
   const [shape, setShape] = useState<Shape>("gallery");
   const [border, setBorder] = useState(true);
+  // The sheet only ever mounts after a tap, so never on the server.
+  const [canShare] = useState(canSharePrints);
   const cancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -107,12 +111,10 @@ export function PrintSheet({ photo, caption, variation, wall, onSave, onClose }:
         <div className="actions">
           <Strip
             cells={[
-              {
-                label: "Save print",
-                icon: "printer",
-                selected: true,
-                onClick: () => onSave({ shape, border }),
-              },
+              ...(canShare
+                ? [{ label: "Share print", icon: "share" as const, onClick: () => onPrint({ shape, border, via: "share" }) }]
+                : []),
+              { label: "Download print", icon: "download", selected: true, onClick: () => onPrint({ shape, border, via: "download" }) },
             ]}
           />
         </div>

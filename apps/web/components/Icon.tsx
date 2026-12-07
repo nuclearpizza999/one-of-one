@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export type IconName =
   | "grid" | "plus" | "close" | "back" | "replay" | "grid-plus"
-  | "printer" | "bag" | "pin" | "link" | "navigation";
+  | "printer" | "share" | "download" | "bag" | "pin" | "link" | "navigation";
 
 /* Paths copied from the mockups in screens/. 24 viewBox, 1.5 stroke, round caps. */
 const PATHS: Record<IconName, ReactNode> = {
@@ -36,6 +36,18 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M7 9V3.5h10V9" />
       <rect x="3.5" y="9" width="17" height="7.5" />
       <path d="M7 16.5v4h10v-4" />
+    </>
+  ),
+  share: (
+    <>
+      <path d="M12 15.5v-12M7.5 8L12 3.5 16.5 8" />
+      <path d="M8 11H5v9.5h14V11h-3" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 3.5v12M7.5 11l4.5 4.5 4.5-4.5" />
+      <path d="M4 16v4.5h16V16" />
     </>
   ),
   bag: (

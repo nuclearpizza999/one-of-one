@@ -11,10 +11,26 @@ async function saveFromSheet(page: Page, options: { shape?: "Card" | "Gallery" |
   await sheet.locator(".print-field", { hasText: "Shape" }).getByRole("button", { name: options.shape ?? "Card", exact: true }).click();
   if (options.border) await sheet.locator(".print-field", { hasText: "Border" }).getByRole("button", { name: options.border, exact: true }).click();
   const download = page.waitForEvent("download");
-  await sheet.getByRole("button", { name: "Save print", exact: true }).click();
+  await sheet.getByRole("button", { name: "Download print", exact: true }).click();
   const dl = await download;
   return { name: dl.suggestedFilename(), path: (await dl.path())! };
 }
+
+/** Makes the browser one that can share files, as Chrome on a Mac is. What is shared lands on window.shared. */
+async function allowSharing(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { shared: { name: string; type: string; size: number }[] };
+    w.shared = [];
+    Object.defineProperty(Navigator.prototype, "canShare", { value: () => true, configurable: true });
+    Object.defineProperty(Navigator.prototype, "share", {
+      value: async (data: { files: File[] }) => {
+        w.shared.push(...data.files.map((f) => ({ name: f.name, type: f.type, size: f.size })));
+      },
+      configurable: true,
+    });
+  });
+}
+const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number }[] }).shared);
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -65,7 +81,8 @@ test("opens a saved card with its caption, border and intro, goes back, and prin
   await expect(page).toHaveURL(/\/board$/);
 });
 
-test("an opened card saves a Gallery print", async ({ page }) => {
+test("an opened card downloads a Gallery print, even where the browser can share files", async ({ page }) => {
+  await allowSharing(page);
   await signIn(page, freshEmail());
   await page.goto("/make");
   await page.getByTestId("photo-input").setInputFiles(path.resolve("apps/web/public/dev/seoul.jpg"));
@@ -80,6 +97,7 @@ test("an opened card saves a Gallery print", async ({ page }) => {
   expect(dl.name).toMatch(/-gallery\.png$/);
   const png = PNG.sync.read(readFileSync(dl.path));
   expect(png.width).toBe(Math.round((900 * 100) / 94)); // 957: Gallery's photo is 94% of the print's width
+  expect(await shared(page)).toEqual([]);
 });
 
 test("someone else's card is not found", async ({ page, browser }) => {
