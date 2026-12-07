@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // The card package ships TypeScript source; Next compiles it.
   transpilePackages: ["@one-of-one/card", "@one-of-one/places"],
+  // Next's reminders to coding agents cover security upgrades only.
+  experimental: { agentUpgrade: "security" },
 };
 
 export default nextConfig;
