@@ -57,5 +57,5 @@ export {
 } from "./contrast";
 export { Card } from "./Card";
 export type { CardPhoto, CardProps } from "./Card";
-export { PRINT_CAP, drawCard, ellipsize, printDimensions, renderPng } from "./renderPng";
+export { PRINT_DPI, PRINT_FALLBACK_WIDTHS, drawCard, ellipsize, printDimensions, renderPng } from "./renderPng";
 export type { CanvasTarget, Ctx2D, DrawSpec, PrintDims, RenderPngInput, RenderPngResult } from "./renderPng";
