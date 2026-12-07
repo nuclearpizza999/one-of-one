@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CARD } from "../src/layout";
 import {
-  PRINT_CAP,
   type CanvasTarget,
   type Ctx2D,
   drawCard,
@@ -12,7 +11,8 @@ import {
 
 type Call = [name: string, ...args: unknown[]];
 
-function fakeCtx() {
+/** `alpha` is what the canvas reads back: 0 for one that drew nothing. */
+function fakeCtx(alpha = 255) {
   const calls: Call[] = [];
   const ctx: Ctx2D = {
     fillStyle: "",
@@ -29,6 +29,7 @@ function fakeCtx() {
       calls.push(["fillText", text, x, y, maxWidth, ctx.font, ctx.fillStyle, ctx.textAlign]);
     },
     measureText: (text) => ({ width: text.length * 10 }),
+    getImageData: () => ({ data: [255, 255, 255, alpha] }),
   };
   return { ctx, calls };
 }
@@ -36,17 +37,16 @@ function fakeCtx() {
 const image = {} as CanvasImageSource;
 
 describe("printDimensions", () => {
-  it("uses the native width below the cap", () => {
+  it("keeps the photo's native width, however large", () => {
     expect(printDimensions(900, 1200)).toEqual({
       photoW: 900, photoH: 1200, scale: 1, W: 1000, u: 10, H: 1410, shape: "card",
     });
+    expect(printDimensions(8064, 6048)).toMatchObject({ photoW: 8064, photoH: 6048, scale: 1, W: 8960 });
   });
-  it("caps the photo at 4800 px wide and scales the height", () => {
-    expect(printDimensions(6000, 4000)).toEqual({
+  it("caps the photo's width when given a cap, and scales the height", () => {
+    expect(printDimensions(6000, 4000, 4800)).toEqual({
       photoW: 4800, photoH: 3200, scale: 0.8, W: 5333, u: 53.33, H: 4320, shape: "card",
     });
-  });
-  it("accepts a smaller cap", () => {
     expect(printDimensions(6000, 4000, 2400)).toMatchObject({ photoW: 2400, photoH: 1600, W: 2667 });
   });
 });
@@ -140,13 +140,13 @@ describe("drawCard", () => {
 describe("renderPng", () => {
   const spec = { place: "Seoul", date: "July 1st, 2026", coords: "", number: null };
 
-  function fakeCanvasFactory(maxWidth: number) {
+  function fakeCanvasFactory(maxWidth: number, blankAbove = Infinity) {
     const made: Array<{ w: number; h: number }> = [];
     const contexts: ReturnType<typeof fakeCtx>[] = [];
     const createCanvas = (w: number, h: number): CanvasTarget => {
       if (w > maxWidth) throw new Error("canvas too large");
       made.push({ w, h });
-      const c = fakeCtx();
+      const c = fakeCtx(w > blankAbove ? 0 : 255);
       contexts.push(c);
       return { width: w, height: h, getContext: () => c.ctx };
     };
@@ -162,11 +162,55 @@ describe("renderPng", () => {
     expect(r.blob.type).toBe("image/png");
   });
 
-  it("retries at half the cap when the canvas cannot be made", async () => {
-    const { createCanvas, made } = fakeCanvasFactory(3000);
-    const r = await renderPng({ ...spec, image, naturalWidth: 6000, naturalHeight: 4000, createCanvas, toBlob });
-    expect(made).toEqual([{ w: 2667, h: 2160 }]);
-    expect(r).toMatchObject({ width: 2667, height: 2160, reduced: true });
+  it("draws a 48 MP photo at its native size in every shape", async () => {
+    for (const shape of ["card", "gallery", "thin"] as const) {
+      const { createCanvas, contexts } = fakeCanvasFactory(10_000);
+      const r = await renderPng({ ...spec, image, naturalWidth: 8064, naturalHeight: 6048, shape, createCanvas, toBlob });
+      expect(r.reduced).toBe(false);
+      expect(contexts[0]!.calls.find((c) => c[0] === "drawImage")!.slice(4)).toEqual([8064, 6048]);
+    }
+  });
+
+  it("falls back to 4800 px, then 2400 px, when the canvas cannot be made", async () => {
+    const at4800 = fakeCanvasFactory(6000);
+    expect(
+      await renderPng({ ...spec, image, naturalWidth: 8064, naturalHeight: 6048, createCanvas: at4800.createCanvas, toBlob }),
+    ).toMatchObject({ width: 5333, reduced: true });
+    const at2400 = fakeCanvasFactory(3000);
+    expect(
+      await renderPng({ ...spec, image, naturalWidth: 8064, naturalHeight: 6048, createCanvas: at2400.createCanvas, toBlob }),
+    ).toMatchObject({ width: 2667, reduced: true });
+  });
+
+  it("never falls back to a size that is not smaller than the photo", async () => {
+    const { createCanvas, made } = fakeCanvasFactory(10_000);
+    const failing = async () => { throw new Error("toBlob returned null"); };
+    await expect(
+      renderPng({ ...spec, image, naturalWidth: 4032, naturalHeight: 3024, createCanvas, toBlob: failing }),
+    ).rejects.toThrow("toBlob returned null");
+    expect(made.map((m) => m.w)).toEqual([4480, 2667]);
+  });
+
+  it("treats a canvas that drew nothing as a failure and tries the next size", async () => {
+    const { createCanvas, made } = fakeCanvasFactory(10_000, 6000);
+    const r = await renderPng({ ...spec, image, naturalWidth: 8064, naturalHeight: 6048, createCanvas, toBlob });
+    expect(made.map((m) => m.w)).toEqual([8960, 5333]);
+    expect(r).toMatchObject({ width: 5333, reduced: true });
+  });
+
+  it("tags the PNG 300 dpi", async () => {
+    const { createCanvas } = fakeCanvasFactory(10_000);
+    // The smallest PNG withDpi accepts: the signature, IHDR and the start of IDAT.
+    const raw = new Uint8Array(45);
+    raw.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    raw.set([0x49, 0x44, 0x41, 0x54], 37);
+    const r = await renderPng({
+      ...spec, image, naturalWidth: 900, naturalHeight: 1200, createCanvas,
+      toBlob: async () => new Blob([raw], { type: "image/png" }),
+    });
+    const out = new DataView(await r.blob.arrayBuffer());
+    expect(out.byteLength).toBe(45 + 21);
+    expect(out.getUint32(41)).toBe(11811);
   });
 
   it("loads the border SVG as a data URL and reports it drawn", async () => {
@@ -218,7 +262,7 @@ describe("renderPng", () => {
     expect(r.borderDrawn).toBe(false);
   });
 
-  it("throws when both attempts fail", async () => {
+  it("throws when every size fails", async () => {
     const { createCanvas } = fakeCanvasFactory(100);
     await expect(
       renderPng({ ...spec, image, naturalWidth: 6000, naturalHeight: 4000, createCanvas, toBlob }),
@@ -229,8 +273,8 @@ describe("renderPng", () => {
 describe("printDimensions per shape", () => {
   it("keeps the photo native and sizes the print from the shape", () => {
     expect(printDimensions(900, 1200)).toMatchObject({ photoW: 900, photoH: 1200, W: 1000, H: 1410, shape: "card" });
-    expect(printDimensions(900, 1200, PRINT_CAP, "gallery")).toMatchObject({ photoW: 900, photoH: 1200, W: 957, H: 1320, shape: "gallery" });
-    expect(printDimensions(900, 1200, PRINT_CAP, "thin")).toMatchObject({ photoW: 900, photoH: 1200, W: 938, H: 1284, shape: "thin" });
-    expect(printDimensions(6864, 5152, PRINT_CAP, "gallery")).toMatchObject({ photoW: 4800, W: 5106 });
+    expect(printDimensions(900, 1200, Infinity, "gallery")).toMatchObject({ photoW: 900, photoH: 1200, W: 957, H: 1320, shape: "gallery" });
+    expect(printDimensions(900, 1200, Infinity, "thin")).toMatchObject({ photoW: 900, photoH: 1200, W: 938, H: 1284, shape: "thin" });
+    expect(printDimensions(6864, 5152, 4800, "gallery")).toMatchObject({ photoW: 4800, W: 5106 });
   });
 });

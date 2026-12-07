@@ -1,9 +1,13 @@
 import { cardFont, loadCardFonts } from "./fonts";
 import { svgDataUrl } from "./border";
 import { CARD, type Shape, geometryOf, layoutCard } from "./layout";
+import { withDpi } from "./pngDpi";
 
-/** Photo width cap for the print PNG, in pixels. 300 dpi at 12 inches needs 3600. */
-export const PRINT_CAP = 4800;
+/** Photo widths to try, in pixels, when the device cannot draw the photo at its native width. */
+export const PRINT_FALLBACK_WIDTHS = [4800, 2400];
+
+/** The resolution the PNG states: a 3600 px wide print opens at 12 inches. */
+export const PRINT_DPI = 300;
 
 export interface PrintDims {
   photoW: number;
@@ -15,8 +19,8 @@ export interface PrintDims {
   shape: Shape;
 }
 
-/** Pixel dimensions of the print: the photo at native width up to the cap, the shape around it. */
-export function printDimensions(naturalW: number, naturalH: number, cap = PRINT_CAP, shape: Shape = "card"): PrintDims {
+/** Pixel dimensions of the print: the photo at its native width, or at the cap if that is narrower, and the shape around it. */
+export function printDimensions(naturalW: number, naturalH: number, cap = Infinity, shape: Shape = "card"): PrintDims {
   const g = geometryOf(shape);
   const photoW = Math.min(naturalW, cap);
   const scale = photoW / naturalW;
@@ -37,6 +41,7 @@ export interface Ctx2D {
   drawImage(image: CanvasImageSource, dx: number, dy: number, dw: number, dh: number): void;
   fillText(text: string, x: number, y: number, maxWidth?: number): void;
   measureText(text: string): { width: number };
+  getImageData(x: number, y: number, w: number, h: number): { data: ArrayLike<number> };
 }
 
 export interface CanvasTarget {
@@ -104,7 +109,6 @@ export interface RenderPngInput extends DrawSpec {
   image: CanvasImageSource;
   naturalWidth: number;
   naturalHeight: number;
-  cap?: number;
   /** The print shape; the card by default. */
   shape?: Shape;
   /** Defaults to document.createElement("canvas"). Pass a Node canvas factory on a server. */
@@ -123,7 +127,7 @@ export interface RenderPngResult {
   height: number;
   /** false when EB Garamond was not available and the fallback serif was drawn. */
   fontsLoaded: boolean;
-  /** true when the full-size canvas failed and the PNG was drawn at half the cap. */
+  /** true when the device could not draw the photo at its native width and it was drawn narrower. */
   reduced: boolean;
   /** true when a border was requested and its image loaded and was drawn. */
   borderDrawn: boolean;
@@ -154,35 +158,41 @@ function domLoadImage(dataUrl: string): Promise<CanvasImageSource | null> {
   });
 }
 
-/** Render the print PNG. Retries once at half the cap if the phone cannot allocate the full canvas. */
+/** Render the print PNG with the photo at its native width, or the widest fallback the device can draw. */
 export async function renderPng(input: RenderPngInput): Promise<RenderPngResult> {
-  const cap = input.cap ?? PRINT_CAP;
   const createCanvas = input.createCanvas ?? domCanvas;
   const toBlob = input.toBlob ?? domToBlob;
   const fontsLoaded = await loadCardFonts();
   const loadImage = input.loadImage ?? domLoadImage;
   const borderImage = input.border ? await loadImage(svgDataUrl(input.border)).catch(() => null) : null;
-  const fullPhotoW = Math.min(input.naturalWidth, cap);
+  const widths = [input.naturalWidth, ...PRINT_FALLBACK_WIDTHS.filter((w) => w < input.naturalWidth)];
 
   let lastError: unknown;
-  for (const attemptCap of [cap, Math.floor(cap / 2)]) {
-    const dims = printDimensions(input.naturalWidth, input.naturalHeight, attemptCap, input.shape ?? "card");
+  for (const width of widths) {
+    const dims = printDimensions(input.naturalWidth, input.naturalHeight, width, input.shape ?? "card");
+    let canvas: CanvasTarget | null = null;
     try {
-      const canvas = createCanvas(dims.W, dims.H);
+      canvas = createCanvas(dims.W, dims.H);
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Could not get a 2d context");
       drawCard(ctx, input.image, dims, input, borderImage);
+      // Some browsers take a canvas that is too big and draw nothing. The mat fills the whole print, so its last pixel is opaque.
+      if (ctx.getImageData(dims.W - 1, dims.H - 1, 1, 1).data[3] !== 255) throw new Error("The canvas drew nothing");
       const blob = await toBlob(canvas);
       return {
-        blob,
+        // The tag is never worth losing a print over.
+        blob: await withDpi(blob, PRINT_DPI).catch(() => blob),
         width: dims.W,
         height: dims.H,
         fontsLoaded,
-        reduced: dims.photoW < fullPhotoW,
+        reduced: dims.photoW < input.naturalWidth,
         borderDrawn: borderImage !== null,
       };
     } catch (e) {
       lastError = e;
+    } finally {
+      // Give the memory back now: phones count a canvas against their limit until it is collected.
+      if (canvas) canvas.width = canvas.height = 0;
     }
   }
   throw lastError instanceof Error ? lastError : new Error("Could not render the card");
