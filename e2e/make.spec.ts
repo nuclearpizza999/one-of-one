@@ -23,10 +23,26 @@ async function saveFromSheet(page: Page, options: { shape?: "Card" | "Gallery" |
   await sheet.locator(".print-field", { hasText: "Shape" }).getByRole("button", { name: options.shape ?? "Card", exact: true }).click();
   if (options.border) await sheet.locator(".print-field", { hasText: "Border" }).getByRole("button", { name: options.border, exact: true }).click();
   const download = page.waitForEvent("download");
-  await sheet.getByRole("button", { name: "Save print", exact: true }).click();
+  await sheet.getByRole("button", { name: "Download print", exact: true }).click();
   const dl = await download;
   return { name: dl.suggestedFilename(), path: (await dl.path())! };
 }
+
+/** Makes the browser one that can share files, as Chrome on a Mac is. What is shared lands on window.shared. */
+async function allowSharing(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { shared: { name: string; type: string; size: number }[] };
+    w.shared = [];
+    Object.defineProperty(Navigator.prototype, "canShare", { value: () => true, configurable: true });
+    Object.defineProperty(Navigator.prototype, "share", {
+      value: async (data: { files: File[] }) => {
+        w.shared.push(...data.files.map((f) => ({ name: f.name, type: f.type, size: f.size })));
+      },
+      configurable: true,
+    });
+  });
+}
+const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number }[] }).shared);
 
 test("makes a card from a photo, edits the caption and saves the PNG", async ({ page }) => {
   await page.goto("/make");
@@ -58,6 +74,42 @@ test("makes a card from a photo, edits the caption and saves the PNG", async ({ 
   expect(png.width).toBe(1000);
   expect(png.height).toBe(1410);
   await expect(page.getByRole("status")).toContainText("Print saved.");
+});
+
+test("where the browser can share files, Download print still downloads and Share print shares", async ({ page }) => {
+  await allowSharing(page);
+  await page.goto("/make");
+  await page.getByTestId("photo-input").setInputFiles(seoul);
+  await expect(page.locator(".oo-line-place")).toHaveText("Seoul, South Korea");
+
+  await page.getByRole("button", { name: "Print", exact: true }).click();
+  expect((await saveFromSheet(page)).name).toBe("one-of-one-seoul-south-korea.png");
+  await expect(page.getByRole("status")).toContainText("Print saved.");
+  expect(await shared(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Print", exact: true }).click();
+  await page.getByRole("button", { name: "Share print", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Print shared.");
+  expect(await shared(page)).toEqual([{ name: "one-of-one-seoul-south-korea-gallery.png", type: "image/png", size: expect.any(Number) }]);
+});
+
+test("where the browser cannot share files, the sheet only offers Download", async ({ page }) => {
+  await page.goto("/make");
+  await page.getByTestId("photo-input").setInputFiles(portrait);
+  await page.getByRole("button", { name: "Print", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Print" });
+  await expect(sheet.getByRole("button", { name: "Download print", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Share print", exact: true })).toHaveCount(0);
+});
+
+test("the downloaded print says 300 dpi", async ({ page }) => {
+  await page.goto("/make");
+  await page.getByTestId("photo-input").setInputFiles(portrait);
+  await page.getByRole("button", { name: "Print", exact: true }).click();
+  const png = readFileSync((await saveFromSheet(page)).path);
+  // pHYs follows the signature and IHDR: its type at byte 37, then pixels per metre across and down, then the unit.
+  expect(png.toString("latin1", 37, 41)).toBe("pHYs");
+  expect([png.readUInt32BE(41), png.readUInt32BE(45), png[49]]).toEqual([11811, 11811, 1]);
 });
 
 test("replay restarts the intro", async ({ page }) => {

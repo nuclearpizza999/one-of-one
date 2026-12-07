@@ -32,7 +32,7 @@ Rules:
 
 - Portrait, landscape and square photos all work; only the card's height changes. The caption strip stays 16% of W.
 - The place line truncates with an ellipsis at 72% of the photo width; it never wraps.
-- Export renders at the photo's native resolution (cap 4800 px photo width) to PNG. 300 dpi at 12 inches needs a 3600 px photo, so the cap keeps iPhone and Fuji files full-size.
+- Export renders at the photo's native resolution to a PNG tagged 300 dpi, so a 3600 px wide print opens at 12 inches. There is no size cap (decided Dec 7, 2026); only a device that can't draw the full size gets the photo at 4800 px wide, then 2400, and the status line says so.
 - Card background, mat and border variation are the only colors in the design system. The app around the card is a white wall in light mode and a black wall in dark mode; the card itself does not change between them.
 
 ## Card variation
@@ -101,7 +101,7 @@ Seven screens and a sign-in screen, icon-only navigation. The tab bar has three 
 | 3 Board | Your own cards as rows of whole photos: each row packs as many as fit at a base height and is rescaled to run margin to margin, so row heights vary and nothing is cropped; 2px gutters in the wall colour, no mats or captions; storyboards reachable from here; card count in the top bar | Tap opens the full card (mat, caption, number, border) with the same action strip as Make and a Back arrow in the top bar. Newest first, left to right then down. The space left at the end of the last row shows the 1/1 mark in one of six designs (fraction, diagonal, wordmark, stacked, pattern, cropped), which flick through on open and land on a random one (decided Oct 22, 2026). |
 | 4 Storyboard | An ordered set of your own cards with a title, in the same rows of whole photos; drag to reorder; a two-cell strip: add cards, copy share link (filled) | Own cards only in v1. The link opens without an account and is not listed anywhere. ← returns to Board. |
 | 5 Shared card | What a friend sees from a link: the full card, then a one-row strip with the venue name and a navigation arrow that opens Apple Maps on iOS and Google Maps elsewhere | No account, no tab bar; the link previews as the card image. Directions use the venue's public coordinates; cards without a venue show the strip with no arrow. |
-| 6 Print | Card preview, shape strip (Card, Gallery, Thin; Gallery by default), size strip (5 × 7, 8 × 10, 11 × 14), paper strip (Matte, Luster), border strip (Plain, Border), price, filled bag button | Print file is the export PNG at native resolution; the mat is part of the print. Border prints the card's static border texture; Plain prints the white mat only. Cancel (×) closes it. |
+| 6 Print | Card preview, shape strip (Card, Gallery, Thin; Gallery by default), size strip (5 × 7, 8 × 10, 11 × 14), paper strip (Matte, Luster), border strip (Plain, Border), price, filled bag button; until ordering arrives with the vendor, a share button (where the browser can share files) and a filled download button in place of size, paper, price and bag | Print file is the export PNG at native resolution; the mat is part of the print. Border prints the card's static border texture; Plain prints the white mat only. Cancel (×) closes it. |
 | 7 Guide (phase two) | A city's human-curated picks: a single column of full cards, each with a strip beneath carrying the venue name and the directions arrow; city name in the top bar; the pin icon fills the middle tab slot | A curator picks from public cards in the city. Cards not picked never appear and are never marked. No likes, follows or ranking by popularity. |
 
 The sketches match this table as of Oct 21, 2026, except the Board, which became rows of whole photos on Oct 22, 2026, and the sheet, which moved to the opened card.
@@ -119,7 +119,7 @@ Hairlines, a grotesk in small capitals, and thin-line icons; the card is the onl
 | Muted | #6b6b6b light, #8d8d8d dark; counts and inactive tabs |
 | Rules | 1px solid ink: under the top bar, over the tab bar, around and inside strips, on sheet tops |
 | Chrome type | Archivo 500 (fallback Helvetica Neue, Helvetica, Arial); 11px uppercase with 0.12em letter-spacing for strip and bar text; 13px uppercase 0.1em for place names; 30px regular for the number on the sheet |
-| Icons | inline SVG on a 24 viewBox drawn at 22px, 1.5px stroke, round caps, ink color, aria-label on every icon-only control. Set: grid, pin, plus, ×, ←, replay, grid-plus, printer, bag, navigation arrow, link (fork and knife, car and street return with guide tags in phase two) |
+| Icons | inline SVG on a 24 viewBox drawn at 22px, 1.5px stroke, round caps, ink color, aria-label on every icon-only control. Set: grid, pin, plus, ×, ←, replay, grid-plus, printer, share, download, bag, navigation arrow, link (fork and knife, car and street return with guide tags in phase two) |
 | Strips | equal cells inside a 1px rule with 1px dividers, 44px tall; the selected cell fills with ink and its content inverts |
 | Buttons | 48 to 52px tall, square corners; primary fills with ink, secondary is a 1px rule |
 | Top bar | 48px, 1/1 wordmark at 13px left, one 44px icon target right; fixed at the top of the screen while the screen's middle scrolls |

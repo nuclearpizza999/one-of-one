@@ -132,6 +132,7 @@ export function MakeScreen() {
           variation,
           border: choice.border,
           shape: choice.shape,
+          via: choice.via,
         }),
       );
     } catch {
@@ -212,7 +213,7 @@ export function MakeScreen() {
           caption={{ place, date, coords }}
           variation={variation}
           wall={wall}
-          onSave={(choice) => void onPrint(choice)}
+          onPrint={(choice) => void onPrint(choice)}
           onClose={() => setPrinting(false)}
         />
       ) : null}
